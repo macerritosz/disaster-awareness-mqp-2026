@@ -10,21 +10,48 @@ from pathlib import Path
 from datetime import datetime
 from collections import Counter, deque
 from concurrent.futures import ProcessPoolExecutor
+import sys
+
+# Paths are built from this file's location, so the script works
+# no matter which directory it is run from.
+#   parents[2] = src/        (needed on sys.path for "collector.*" imports)
+#   parents[3] = project root (holds data_store/)
+SRC_DIR = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = SRC_DIR.parent
+
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 from collector.util import subreddit_index as si
 from collector.util import keyword_index as ki
 
-# Choose: "subreddit" or "keywords"
-PROCESS_MODE = "keywords"
+
+# Choose one:
+#   Submissions: "subreddit" or "keywords"
+#   Comments:    "comment_subreddit" (run first), then "comment_keywords"
+PROCESS_MODE = "comment_subreddit"
 
 NUM_WORKERS = 10
 CHUNK_SIZE = 5000
 MIN_WORDS = 5
 
-local_data = Path("../../../data_store")
-submission_folder = Path("../../../data_store/submissions_filtered")
+# Comments are short, so the keyword pass is looser than for submissions.
+MIN_COMMENT_WORDS = 3
+
+local_data = PROJECT_ROOT / "data_store"
+submission_folder = local_data / "submissions_filtered"
+comment_folder = local_data / "comments_filtered"
 
 submissions_path_drive = Path(r"D:\Submission_Filtered")
+comments_path_drive = Path(r"D:\Comments_Filtered")
+
+# Original date-filtered comments (check these names match your files)
+RAW_COMMENT_FILES = [
+   # comment_folder / "RC_2017-08_filtered.ndjson",
+    comment_folder / "RC_2017-09_filtered.ndjson"
+]
+
+REMOVED_MARKERS = {"[deleted]", "[removed]", "deleted", "removed"}
 
 # Original date-filtered submissions
 RAW_SUBMISSION_FILES = [
@@ -53,8 +80,26 @@ elif PROCESS_MODE == "keywords":
     INPUT_FILES = RAW_SUBMISSION_FILES
     OUTPUT_FILE = KEYWORD_FILTERED_FILE
 
+elif PROCESS_MODE == "comment_subreddit":
+    INPUT_FILES = RAW_COMMENT_FILES
+    OUTPUT_FILE = (
+        comment_folder / f"RC_{out_timestamp}_subreddit_filtered.ndjson"
+    )
+
+elif PROCESS_MODE == "comment_keywords":
+    # Input is the newest output of a "comment_subreddit" run.
+    # Set this to a specific Path to use a different file.
+    _latest: list[Path] = sorted(comment_folder.glob(pattern="RC_*_subreddit_filtered.ndjson"))
+    INPUT_FILES: list[Path] = _latest[-1:]
+    OUTPUT_FILE = (
+        comment_folder / f"RC_keyword_filtered_{out_timestamp}.ndjson"
+    )
+
 else:
-    raise ValueError("PROCESS_MODE must be 'subreddit' or 'keywords'")
+    raise ValueError(
+        "PROCESS_MODE must be 'subreddit', 'keywords', "
+        "'comment_subreddit' or 'comment_keywords'"
+    )
 
 
 def normalize_text(text):
@@ -70,8 +115,10 @@ def normalize_text(text):
 
 def tokenize(text):
 
+    # Keep digits so keywords like "I-45" become ("i", "45")
+    # instead of ("i",), which would match every "I" in the text.
     return re.findall(
-        r"[^\W\d_]+",
+        r"[^\W_]+",
         normalize_text(text),
         re.UNICODE
     )
@@ -97,11 +144,7 @@ ALLOWED_SUBREDDITS = (
 
 def get_subreddit(record):
 
-    subreddit = (
-        record.get("subreddit")
-        or record.get("subreddit_name_prefixed")
-        or record.get("community")
-    )
+    subreddit =  record.get("subreddit")
 
     if not isinstance(subreddit, str):
         return None
@@ -137,9 +180,7 @@ def get_record_text(record):
         if not value:
             continue
 
-        if value.casefold() in {
-            "[deleted]", "[removed]", "deleted", "removed"
-        }:
+        if value.casefold() in REMOVED_MARKERS:
             continue
 
         text_parts.append(value)
@@ -147,7 +188,22 @@ def get_record_text(record):
     return " ".join(dict.fromkeys(text_parts)).strip()
 
 
-def valid_body(body):
+def get_comment_text(record):
+
+    body = record.get("body")
+
+    if not isinstance(body, str):
+        return ""
+
+    body = body.strip()
+
+    if body.casefold() in REMOVED_MARKERS:
+        return ""
+
+    return body
+
+
+def valid_body(body, min_words=MIN_WORDS):
 
     if not isinstance(body, str):
         return False
@@ -155,7 +211,7 @@ def valid_body(body):
     words = tokenize(body)
 
     # Reject short text and emoji-only content.
-    return len(words) >= MIN_WORDS
+    return len(words) >= min_words
 
 
 def valid_submission(record):
@@ -191,7 +247,8 @@ def matches_disaster_keywords(body):
 def process_record(record):
 
     # Stage 1: Only check subreddit membership.
-    if PROCESS_MODE == "subreddit":
+    # Comments carry the same "subreddit" field as submissions.
+    if PROCESS_MODE in ("subreddit", "comment_subreddit"):
 
         if not valid_subreddit(record):
             return None
@@ -207,6 +264,19 @@ def process_record(record):
             return None
 
         if not valid_submission(record):
+            return None
+
+        if not matches_disaster_keywords(body):
+            return None
+
+        return record
+
+    # Stage 2 for comments: looser keyword check on the comment body.
+    if PROCESS_MODE == "comment_keywords":
+
+        body = get_comment_text(record)
+
+        if not valid_body(body, MIN_COMMENT_WORDS):
             return None
 
         if not matches_disaster_keywords(body):
@@ -336,7 +406,11 @@ def main():
     logger = logging.getLogger(__name__)
 
     logger.info("====================================")
-    logger.info("STARTING REDDIT SUBMISSION FILTER")
+    record_type = (
+        "COMMENT" if PROCESS_MODE.startswith("comment_") else "SUBMISSION"
+    )
+
+    logger.info("STARTING REDDIT %s FILTER", record_type)
     logger.info("Mode: %s", PROCESS_MODE)
     logger.info("====================================")
 
@@ -345,13 +419,23 @@ def main():
     logger.info("Workers: %s", NUM_WORKERS)
     logger.info("Chunk size: %s", CHUNK_SIZE)
 
-    if PROCESS_MODE == "subreddit":
+    if PROCESS_MODE in ("subreddit", "comment_subreddit"):
         logger.info("Filtering allowed subreddits")
 
     else:
         logger.info("Filtering disaster keywords")
-        logger.info("Minimum words: %s", MIN_WORDS)
+        logger.info(
+            "Minimum words: %s",
+            MIN_COMMENT_WORDS if record_type == "COMMENT" else MIN_WORDS
+        )
         logger.info("Keyword count: %s", len(KEYWORD_SEQUENCES))
+
+    if not INPUT_FILES:
+        logger.error(
+            "No input files. For comment_keywords, run "
+            "comment_subreddit first."
+        )
+        return
 
     # Validate inputs.
     for input_path in INPUT_FILES:

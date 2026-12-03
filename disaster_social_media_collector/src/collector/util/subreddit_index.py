@@ -21,7 +21,7 @@ PRIMARY_SUBREDDITS = {
     "friendswood",
     "deerpark",
     "channelview",
-    "fortbend"
+    "fortbend",
 
     # Southeast Texas and Gulf Coast
     "texas",
@@ -63,7 +63,7 @@ SECONDARY_SUBREDDITS = {
     # Emergency response
     "ems",
     "firefighting",
-    "firefighters"
+    "firefighters",
     "firstresponders",
     "searchandrescue",
     "rescue",
@@ -81,13 +81,6 @@ SECONDARY_SUBREDDITS = {
     "volunteering",
     "humanitarian",
     "nonprofit",
-
-    # Infrastructure and transportation
-    "infrastructure",
-    "truckers",
-    "electricians",
-    "power",
-    "construction",
 }
 
 
@@ -110,7 +103,7 @@ EXPLORATORY_SUBREDDITS = {
     "foodbank",
     "foodbanks",
     "community",
-    "mutualaid",
+    "mutualaid"
 }
 
 

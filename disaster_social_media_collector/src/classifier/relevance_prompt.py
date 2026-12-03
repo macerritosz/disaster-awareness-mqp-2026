@@ -35,10 +35,10 @@ SEP_DATA = "RS_2026-11-19_04-45-37_subreddit_filtered.ndjson"
 INPUT_PATH = (
     DATA_DIR
     / "submissions_filtered"
-    / "RS_2026-11-19_04-43-28_subreddit_filtered.ndjson"
+    / SEP_DATA
 )
 
-OUTPUT_PATH = DATA_DIR / "reddit_relevance.ndjson"
+OUTPUT_PATH = DATA_DIR / "sep_reddit_relevance.ndjson"
 
 # IDs of batches that failed after all retries. They are not written
 # to OUTPUT_PATH, so rerunning the script retries them automatically.
@@ -49,7 +49,7 @@ API_URL = "https://openrouter.ai/api/v1/chat/completions"
 # Run configuration
 POST_LIMIT = None          # None = process the whole input file
 BATCH_SIZE = 20
-MAX_RETRIES = 5
+MAX_RETRIES = 3
 
 INITIAL_RETRY_WAIT = 30
 MAX_RETRY_WAIT = 300
@@ -69,10 +69,7 @@ CLASSIFICATIONS = [
 ]
 
 
-# --------------------------------------------------
-# SYSTEM PROMPT
-# --------------------------------------------------
-
+# Prompt
 SYSTEM_PROMPT = """
 You are a research assistant screening Reddit posts for a disaster
 awareness research project.

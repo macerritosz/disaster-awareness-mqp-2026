@@ -1,0 +1,9 @@
+Reddit relevance classification report
+Input: C:\Users\MCerr\CSCourses\MQP\disaster-awareness-mqp-2026\disaster_social_media_collector\data_store\reddit_relevance.ndjson
+Total classified posts: 8620
+Skipped invalid records: 0
+
+classification           posts    share   avg confidence
+relevant                  1965    22.8%            0.840
+potentially_relevant      3728    43.2%            0.501
+irrelevant                2927    34.0%            0.548
