@@ -25,9 +25,7 @@ logging.basicConfig(
 )
 
 API_KEY = os.getenv("OPENROUTER_API_KEY")
-MODEL = os.getenv(
-    "OPENROUTER_MODEL"
-)
+MODEL = os.getenv("OPENROUTER_MODEL")
 
 DATA_DIR = BASE_DIR / "data_store"
 
